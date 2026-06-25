@@ -50,7 +50,7 @@ class _MainWrapperState extends State<MainWrapper> {
           BottomNavigationBarItem(
             icon: Icon(Icons.assignment_outlined),
             activeIcon: Icon(Icons.assignment),
-            label: 'Requests',
+            label: 'Task',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.calendar_today_outlined),

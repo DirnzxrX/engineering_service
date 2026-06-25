@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme.dart';
+import '../widgets/main_wrapper.dart';
 import 'auth/login_screen.dart';
+
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -16,17 +19,21 @@ class _SplashScreenState extends State<SplashScreen> {
     _navigateToNext();
   }
 
-  _navigateToNext() async {
-    // Memberikan jeda 3 detik sebelum pindah halaman
+  Future<void> _navigateToNext() async {
+    // Memberikan jeda singkat agar splash tetap terasa sebagai layar pembuka.
     await Future.delayed(const Duration(seconds: 3));
-    
-    // Mengecek apakah widget masih aktif sebelum melakukan navigasi
+
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('auth_token');
+
     if (!mounted) return;
 
-    // Pindah ke halaman Login dan hapus Splash Screen dari history (tidak bisa di-back)
+    final Widget nextScreen =
+        (token != null && token.isNotEmpty) ? const MainWrapper() : const LoginScreen();
+
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (context) => const LoginScreen()),
+      MaterialPageRoute(builder: (context) => nextScreen),
     );
   }
 

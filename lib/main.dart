@@ -1,4 +1,3 @@
-import 'package:engineering_service/ui/screens/auth/login_screen.dart';
 import 'package:flutter/material.dart';
 import 'core/theme.dart';
 import 'ui/screens/splash_screen.dart';

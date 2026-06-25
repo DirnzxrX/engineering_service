@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// Sesuaikan kembali path import di bawah ini dengan struktur folder Anda
 import '../../core/theme.dart';
+import '../../../data/api_service.dart';
 
 class RequestsScreen extends StatefulWidget {
   const RequestsScreen({super.key});
@@ -9,8 +12,144 @@ class RequestsScreen extends StatefulWidget {
 }
 
 class _RequestsScreenState extends State<RequestsScreen> {
+  bool _isLoading = true;
+  String? _errorMessage;
+  
+  // Data mentah dari API
+  List<ServiceRequest> _allRequests = [];
+  // Data yang sudah difilter untuk ditampilkan
+  List<ServiceRequest> _filteredRequests = [];
+
   int _selectedFilterIndex = 0;
-  final List<String> _filters = ['All (32)', 'New (12)', 'In Progress (8)', 'Completed (12)'];
+  String _searchQuery = '';
+
+  // Kategori filter dasar
+  final List<String> _filterCategories = ['All', 'New', 'In Progress', 'Completed'];
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchRequests();
+  }
+
+  Future<void> _fetchRequests() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token');
+
+      if (token != null) {
+        final apiService = ApiService();
+        final response = await apiService.getServiceRequests(token);
+
+        if (response.success && response.data != null && mounted) {
+          setState(() {
+            _allRequests = response.data!;
+            _applyFilters(); // Terapkan filter awal ("All")
+            _isLoading = false;
+          });
+        } else if (mounted) {
+          setState(() {
+            _errorMessage = response.message;
+            _isLoading = false;
+          });
+        }
+      } else if (mounted) {
+        setState(() {
+          _errorMessage = 'Sesi tidak valid. Silakan login kembali.';
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Terjadi kesalahan sistem atau jaringan.';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  // Fungsi untuk memfilter data berdasarkan Status & Pencarian (Search)
+  void _applyFilters() {
+    final String selectedStatus = _filterCategories[_selectedFilterIndex];
+    
+    setState(() {
+      _filteredRequests = _allRequests.where((request) {
+        // 1. Filter Status
+        bool matchesStatus = false;
+        final String reqStatus = request.status?.toLowerCase() ?? '';
+        
+        if (selectedStatus == 'All') {
+          matchesStatus = true;
+        } else if (selectedStatus == 'New') {
+          matchesStatus = reqStatus == 'new' || reqStatus == 'submitted' || reqStatus == 'assigned';
+        } else if (selectedStatus == 'In Progress') {
+          matchesStatus = reqStatus == 'in progress' || reqStatus == 'on the way';
+        } else if (selectedStatus == 'Completed') {
+          matchesStatus = reqStatus == 'completed';
+        }
+
+        // 2. Filter Search Text
+        bool matchesSearch = true;
+        if (_searchQuery.isNotEmpty) {
+          final title = request.title?.toLowerCase() ?? '';
+          final ticketNo = request.ticketNumber?.toLowerCase() ?? '';
+          final q = _searchQuery.toLowerCase();
+          matchesSearch = title.contains(q) || ticketNo.contains(q);
+        }
+
+        return matchesStatus && matchesSearch;
+      }).toList();
+    });
+  }
+
+  // Fungsi untuk mendapatkan label filter beserta jumlah datanya (misal: "All (12)")
+  String _getFilterLabelWithCount(int index) {
+    final String category = _filterCategories[index];
+    int count = 0;
+
+    if (category == 'All') {
+      count = _allRequests.length;
+    } else if (category == 'New') {
+      count = _allRequests.where((r) => ['new', 'submitted', 'assigned'].contains(r.status?.toLowerCase())).length;
+    } else if (category == 'In Progress') {
+      count = _allRequests.where((r) => ['in progress', 'on the way'].contains(r.status?.toLowerCase())).length;
+    } else if (category == 'Completed') {
+      count = _allRequests.where((r) => r.status?.toLowerCase() == 'completed').length;
+    }
+
+    return '$category ($count)';
+  }
+
+  // Helper Warna Prioritas
+  Color _getPriorityColor(String? priority) {
+    switch (priority?.toLowerCase()) {
+      case 'high':
+      case 'emergency': return AppTheme.statusRed;
+      case 'medium': return AppTheme.statusYellow;
+      case 'low': return AppTheme.statusGreen;
+      default: return AppTheme.textSecondary;
+    }
+  }
+
+  // Helper Warna Status
+  Color _getStatusColor(String? status) {
+    switch (status?.toLowerCase()) {
+      case 'new':
+      case 'submitted': return AppTheme.accentColor;
+      case 'assigned':
+      case 'on the way': return AppTheme.statusYellow;
+      case 'in progress': return AppTheme.statusBlue;
+      case 'completed': return AppTheme.statusGreen;
+      case 'cancelled': return AppTheme.statusRed;
+      default: return AppTheme.primaryColor;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -21,17 +160,19 @@ class _RequestsScreenState extends State<RequestsScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white, size: 20),
-          onPressed: () {},
+          onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
-          'All Requests',
+          'All Task',
           style: TextStyle(fontSize: 16, color: Colors.white, fontWeight: FontWeight.w600),
         ),
         centerTitle: true,
         actions: [
           IconButton(
             icon: const Icon(Icons.filter_alt_outlined, color: Colors.white, size: 20),
-            onPressed: () {},
+            onPressed: () {
+              // TODO: Bisa memunculkan bottom sheet filter tambahan nanti
+            },
           ),
         ],
       ),
@@ -49,63 +190,79 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              children: [
-                _buildRequestItem(
-                  status: 'New',
-                  statusColor: AppTheme.accentColor,
-                  title: 'Electrical Panel Inspection',
-                  reqId: 'REQ-250607-010',
-                  location: 'Main Electrical Room',
-                  assignedBy: 'Admin',
-                  priority: 'High',
-                  priorityColor: AppTheme.statusRed,
-                  time: 'Today, 09:00',
-                ),
-                const SizedBox(height: 16),
-                _buildRequestItem(
-                  status: 'In Progress',
-                  statusColor: AppTheme.statusBlue,
-                  title: 'AC Not Cooling',
-                  reqId: 'REQ-250607-001',
-                  location: 'Unit A-1808 - Living Room',
-                  assignedBy: 'Admin',
-                  priority: 'High',
-                  priorityColor: AppTheme.statusRed,
-                  time: 'Today, 10:15',
-                  progress: 0.6,
-                ),
-                const SizedBox(height: 16),
-                _buildRequestItem(
-                  status: 'In Progress',
-                  statusColor: AppTheme.statusBlue,
-                  title: 'Water Leakage',
-                  reqId: 'REQ-250607-002',
-                  location: 'Unit A-1808 - Bathroom',
-                  assignedBy: 'Admin',
-                  priority: 'Medium',
-                  priorityColor: AppTheme.statusYellow,
-                  time: 'Today, 11:30',
-                  progress: 0.3,
-                ),
-                const SizedBox(height: 16),
-                _buildRequestItem(
-                  status: 'Pending Approval',
-                  statusColor: AppTheme.statusPurple,
-                  title: 'Lighting Installation',
-                  reqId: 'REQ-250607-003',
-                  location: 'Corridor Area - Floor 18',
-                  assignedBy: 'Admin',
-                  priority: 'Low',
-                  priorityColor: AppTheme.statusGreen,
-                  time: 'Yesterday, 15:00',
-                  progress: 0.8,
-                ),
-              ],
-            ),
+            child: _buildListContent(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildListContent() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator(color: AppTheme.primaryColor));
+    }
+
+    if (_errorMessage != null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: AppTheme.statusRed),
+            const SizedBox(height: 16),
+            Text(_errorMessage!, style: const TextStyle(color: AppTheme.textSecondary)),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: _fetchRequests,
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryColor),
+              child: const Text('Coba Lagi', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_filteredRequests.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.assignment_outlined, size: 64, color: AppTheme.textSecondary.withOpacity(0.5)),
+            const SizedBox(height: 16),
+            Text(
+              _searchQuery.isNotEmpty 
+                ? 'Tidak ada tiket yang sesuai pencarian.' 
+                : 'Belum ada tiket untuk kategori ini.',
+              style: const TextStyle(color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _fetchRequests,
+      color: AppTheme.primaryColor,
+      child: ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        itemCount: _filteredRequests.length,
+        itemBuilder: (context, index) {
+          final request = _filteredRequests[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 16.0),
+            child: _buildRequestItem(
+              status: request.status ?? 'New',
+              statusColor: _getStatusColor(request.status),
+              title: request.title ?? 'No Title',
+              reqId: request.ticketNumber ?? '-',
+              location: request.resident?.unit ?? 'General Area',
+              assignedBy: 'System / Admin', // API tidak menyediakan "assigned_by" name di docs, kita dummy sbg Admin
+              priority: request.priority ?? 'Low',
+              priorityColor: _getPriorityColor(request.priority),
+              time: request.scheduledAt != null ? 'Sched: ${request.scheduledAt}' : 'ASAP',
+              progress: (request.status?.toLowerCase() == 'in progress') ? 0.5 : null,
+            ),
+          );
+        },
       ),
     );
   }
@@ -120,8 +277,12 @@ class _RequestsScreenState extends State<RequestsScreen> {
           borderRadius: BorderRadius.circular(8),
         ),
         child: TextField(
+          onChanged: (value) {
+            _searchQuery = value;
+            _applyFilters();
+          },
           decoration: InputDecoration(
-            hintText: 'Search requests...',
+            hintText: 'Search by title or ID...',
             hintStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
             prefixIcon: const Icon(Icons.search, color: AppTheme.textSecondary, size: 20),
             border: InputBorder.none,
@@ -138,13 +299,14 @@ class _RequestsScreenState extends State<RequestsScreen> {
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _filters.length,
+        itemCount: _filterCategories.length,
         itemBuilder: (context, index) {
           final isSelected = _selectedFilterIndex == index;
           return GestureDetector(
             onTap: () {
               setState(() {
                 _selectedFilterIndex = index;
+                _applyFilters(); // Filter ulang saat tab diklik
               });
             },
             child: Container(
@@ -160,7 +322,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                 ),
               ),
               child: Text(
-                _filters[index],
+                _getFilterLabelWithCount(index), // Memanggil fungsi hitung dinamis
                 style: TextStyle(
                   color: isSelected ? AppTheme.accentColor : AppTheme.textSecondary,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
@@ -254,7 +416,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
           ),
           // Progress Bar (Jika ada progress)
-          if (progress != null) ...[
+          if (progress != null && progress > 0) ...[
             const SizedBox(height: 12),
             Row(
               children: [

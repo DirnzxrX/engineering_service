@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart'; // Tambahkan package ini di pubspec.yaml
+
 import '../../../core/theme.dart';
 import '../../widgets/main_wrapper.dart';
+import '../../../data/api_service.dart'; // Uncomment import ApiService-nya
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -12,7 +15,6 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   
-  // Tambahan: Controller untuk mengambil nilai dari form
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   
@@ -21,49 +23,57 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    // Wajib di-dispose untuk menghindari memory leak
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   void _handleLogin() async {
-    // Mengecek apakah form sudah diisi dengan benar (tidak kosong)
     if (_formKey.currentState!.validate()) {
       setState(() {
         _isLoading = true;
       });
 
-      // Simulasi nunggu respon dari server (jeda 2 detik)
-      await Future.delayed(const Duration(seconds: 2));
-
-      if (!mounted) return;
-
-      // Ambil nilai teks dari inputan
       final email = _emailController.text.trim();
       final password = _passwordController.text.trim();
 
-      // LOGIKA DUMMY LOGIN
-      // Cek apakah email dan password cocok dengan data dummy
-      if (email == 'admin@tes.com' && password == 'password123') {
-        // Jika Benar -> Pindah ke Dashboard
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const MainWrapper()),
-        );
+      debugPrint("----------------- 🚀 API LOG: REQUESTING LOGIN 🚀 -----------------");
+      debugPrint("Mencoba login dengan: $email");
+
+      // Panggil API Login yang asli
+      final apiService = ApiService();
+      final response = await apiService.login(email, password);
+      
+      if (!mounted) return;
+
+      if (response.success && response.data != null) {
+         // 1. Simpan Token dari API ke SharedPreferences
+         final prefs = await SharedPreferences.getInstance();
+         await prefs.setString('auth_token', response.data!); // response.data berisi token string
+         
+         debugPrint("----------------- ✅ API LOG: LOGIN SUCCESS, TOKEN SAVED ✅ -----------------");
+
+         // 2. Pindah Halaman ke MainWrapper (Dashboard)
+         Navigator.pushReplacement(
+           context,
+           MaterialPageRoute(builder: (context) => const MainWrapper()),
+         );
       } else {
-        // Jika Salah -> Munculkan pesan error dan matikan loading
-        setState(() {
-          _isLoading = false;
-        });
-        
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Email atau password salah!'),
-            backgroundColor: AppTheme.statusRed,
-            duration: Duration(seconds: 3),
-          ),
-        );
+         // Tampilkan Error dari API ke UI
+         debugPrint("----------------- ❌ API LOG: LOGIN FAILED ❌ -----------------");
+         debugPrint("Pesan Error: ${response.message}");
+         
+         setState(() {
+           _isLoading = false;
+         });
+         
+         ScaffoldMessenger.of(context).showSnackBar(
+           SnackBar(
+             content: Text(response.message),
+             backgroundColor: AppTheme.statusRed,
+             duration: const Duration(seconds: 3),
+           ),
+         );
       }
     }
   }
@@ -86,16 +96,6 @@ class _LoginScreenState extends State<LoginScreen> {
               _buildForgotPassword(),
               const SizedBox(height: 40),
               _buildLoginButton(),
-              
-              // Tambahan info untuk testing
-              const SizedBox(height: 20),
-              const Center(
-                child: Text(
-                  'Gunakan akun dummy untuk login:\nEmail: admin@tes.com\nPassword: password123',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ),
             ],
           ),
         ),
@@ -146,9 +146,8 @@ class _LoginScreenState extends State<LoginScreen> {
       key: _formKey,
       child: Column(
         children: [
-          // Input Email
           TextFormField(
-            controller: _emailController, // Pasang controller di sini
+            controller: _emailController,
             decoration: InputDecoration(
               labelText: 'Email Address',
               labelStyle: const TextStyle(color: AppTheme.textSecondary),
@@ -181,10 +180,8 @@ class _LoginScreenState extends State<LoginScreen> {
             },
           ),
           const SizedBox(height: 20),
-          
-          // Input Password
           TextFormField(
-            controller: _passwordController, // Pasang controller di sini
+            controller: _passwordController,
             obscureText: !_isPasswordVisible,
             decoration: InputDecoration(
               labelText: 'Password',

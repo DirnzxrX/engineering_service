@@ -1,8 +1,67 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+// Sesuaikan kembali path import di bawah ini dengan struktur folder Anda
 import '../../core/theme.dart';
+import '../../../data/api_service.dart';
+import 'package:engineering_service/ui/screens/auth/login_screen.dart'; // Untuk redirect jika sesi habis
 
-class HotlineScreen extends StatelessWidget {
+class HotlineScreen extends StatefulWidget {
   const HotlineScreen({super.key});
+
+  @override
+  State<HotlineScreen> createState() => _HotlineScreenState();
+}
+
+class _HotlineScreenState extends State<HotlineScreen> {
+  bool _isLoading = true;
+  String? _errorMessage;
+  HotlineResponse? _hotlineData;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchHotlineData();
+  }
+
+  Future<void> _fetchHotlineData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token');
+
+      if (token == null) {
+        setState(() {
+          _errorMessage = 'Sesi tidak valid. Silakan login kembali.';
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final apiService = ApiService();
+      final response = await apiService.getHotline(token);
+
+      if (response.success && response.data != null) {
+        setState(() {
+          _hotlineData = response.data;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _errorMessage = response.message;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Terjadi kesalahan sistem atau jaringan.';
+        _isLoading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -11,73 +70,136 @@ class HotlineScreen extends StatelessWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () {},
+          onPressed: () => Navigator.pop(context),
         ),
         title: const Text('Engineering Hotline'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildImmediateAssistanceCard(),
-            const SizedBox(height: 32),
-            const Text(
-              'HOTLINE NUMBERS',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.textSecondary,
-                letterSpacing: 0.5,
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppTheme.primaryColor),
+      );
+    }
+
+    if (_errorMessage != null) {
+      final bool isAuthError = _errorMessage!.toLowerCase().contains('sesi') || 
+                               _errorMessage!.toLowerCase().contains('login');
+
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                isAuthError ? Icons.lock_outline : Icons.error_outline, 
+                size: 48, 
+                color: isAuthError ? Colors.orange : AppTheme.statusRed
               ),
+              const SizedBox(height: 16),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: isAuthError 
+                    ? () {
+                        Navigator.pushAndRemoveUntil(
+                          context,
+                          MaterialPageRoute(builder: (context) => const LoginScreen()),
+                          (route) => false,
+                        );
+                      }
+                    : _fetchHotlineData,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text(
+                  isAuthError ? 'Login Kembali' : 'Coba Lagi', 
+                  style: const TextStyle(color: Colors.white)
+                ),
+              )
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildImmediateAssistanceCard(),
+          const SizedBox(height: 32),
+          const Text(
+            'HOTLINE NUMBERS',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textSecondary,
+              letterSpacing: 0.5,
             ),
-            const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 16),
+          
+          // Data Hotline Dinamis dari API
+          if (_hotlineData != null)
             _buildHotlineItem(
-              icon: Icons.person_outline,
+              icon: Icons.support_agent,
               iconColor: AppTheme.primaryColor,
               iconBgColor: AppTheme.primaryColor.withOpacity(0.1),
-              title: 'Engineering Admin',
-              phone: '0812 - 3456 - 7890',
-              availability: '24/7 Available',
+              title: _hotlineData!.name ?? 'Engineering Admin',
+              phone: _hotlineData!.phone ?? 'Tidak ada nomor',
+              availability: _hotlineData!.note ?? 'Available',
             ),
-            const SizedBox(height: 12),
-            _buildHotlineItem(
-              icon: Icons.build_circle_outlined,
-              iconColor: AppTheme.accentColor,
-              iconBgColor: AppTheme.accentColor.withOpacity(0.1),
-              title: 'Maintenance Support',
-              phone: '021 - 1234 - 5679',
-              availability: '07:00 - 22:00',
-            ),
-            const SizedBox(height: 12),
-            _buildHotlineItem(
-              icon: Icons.flash_on_outlined,
-              iconColor: AppTheme.statusRed,
-              iconBgColor: AppTheme.statusRed.withOpacity(0.1),
-              title: 'Electrical Emergency',
-              phone: '021 - 1234 - 5680',
-              availability: '24/7 Available',
-            ),
-            const SizedBox(height: 12),
-            _buildHotlineItem(
-              icon: Icons.water_drop_outlined,
-              iconColor: AppTheme.statusBlue,
-              iconBgColor: AppTheme.statusBlue.withOpacity(0.1),
-              title: 'Plumbing Emergency',
-              phone: '021 - 1234 - 5681',
-              availability: '24/7 Available',
-            ),
-            const SizedBox(height: 12),
-            _buildHotlineItem(
-              icon: Icons.security_outlined,
-              iconColor: AppTheme.statusGreen,
-              iconBgColor: AppTheme.statusGreen.withOpacity(0.1),
-              title: 'Security Control Room',
-              phone: '021 - 1234 - 5682',
-              availability: '24/7 Available',
-            ),
-          ],
-        ),
+            
+          const SizedBox(height: 12),
+          
+          // Item di bawah ini adalah data statis (bisa Anda hapus jika API nantinya mengirimkan List/Array)
+          _buildHotlineItem(
+            icon: Icons.build_circle_outlined,
+            iconColor: AppTheme.accentColor,
+            iconBgColor: AppTheme.accentColor.withOpacity(0.1),
+            title: 'Maintenance Support',
+            phone: '021 - 1234 - 5679',
+            availability: '07:00 - 22:00',
+          ),
+          const SizedBox(height: 12),
+          _buildHotlineItem(
+            icon: Icons.flash_on_outlined,
+            iconColor: AppTheme.statusRed,
+            iconBgColor: AppTheme.statusRed.withOpacity(0.1),
+            title: 'Electrical Emergency',
+            phone: '021 - 1234 - 5680',
+            availability: '24/7 Available',
+          ),
+          const SizedBox(height: 12),
+          _buildHotlineItem(
+            icon: Icons.water_drop_outlined,
+            iconColor: AppTheme.statusBlue,
+            iconBgColor: AppTheme.statusBlue.withOpacity(0.1),
+            title: 'Plumbing Emergency',
+            phone: '021 - 1234 - 5681',
+            availability: '24/7 Available',
+          ),
+          const SizedBox(height: 12),
+          _buildHotlineItem(
+            icon: Icons.security_outlined,
+            iconColor: AppTheme.statusGreen,
+            iconBgColor: AppTheme.statusGreen.withOpacity(0.1),
+            title: 'Security Control Room',
+            phone: '021 - 1234 - 5682',
+            availability: '24/7 Available',
+          ),
+        ],
       ),
     );
   }
@@ -106,10 +228,10 @@ class HotlineScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
-              Expanded(
+              const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     Text(
                       'Need Immediate Assistance?',
                       style: TextStyle(
@@ -135,7 +257,14 @@ class HotlineScreen extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () {},
+              onPressed: () {
+                // TODO: Tambahkan aksi untuk menelepon nomor utama
+                if (_hotlineData?.phone != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Memanggil ${_hotlineData!.phone}...')),
+                  );
+                }
+              },
               icon: const Icon(Icons.phone),
               label: const Text('Call Admin'),
               style: ElevatedButton.styleFrom(
@@ -209,7 +338,11 @@ class HotlineScreen extends StatelessWidget {
             ),
           ),
           OutlinedButton(
-            onPressed: () {},
+            onPressed: () {
+               ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Membuka telepon ke $phone')),
+               );
+            },
             style: OutlinedButton.styleFrom(
               foregroundColor: AppTheme.accentColor,
               side: const BorderSide(color: AppTheme.accentColor),
