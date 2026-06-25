@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:engineering_service/ui/screens/auth/login_screen.dart';
 import '../../core/theme.dart';
 import '../../../data/api_service.dart';
+import 'edit_profile_screen.dart'; // <-- TAMBAHAN IMPORT DISINI
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -90,9 +91,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       // 2. Jika token ada, panggil API Logout agar sesi di server terhapus
       if (token != null) {
-        // (Opsional) Tampilkan indikator loading jika diperlukan
-        // showDialog(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
-        
         final apiService = ApiService();
         await apiService.logout(token); 
       }
@@ -136,7 +134,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     if (_errorMessage != null) {
-      // LOGIKA BARU: Cek apakah error terkait autentikasi/sesi
       final bool isAuthError = _errorMessage!.toLowerCase().contains('sesi') || 
                                _errorMessage!.toLowerCase().contains('login');
 
@@ -159,17 +156,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
-                // LOGIKA BARU: Aksi tombol bergantung pada jenis error
                 onPressed: isAuthError 
                     ? () {
-                        // Jika sesi habis, navigasikan kembali ke LoginScreen
                         Navigator.pushAndRemoveUntil(
                           context,
                           MaterialPageRoute(builder: (context) => const LoginScreen()),
                           (route) => false,
                         );
                       }
-                    : _fetchProfileData, // Jika error sistem/jaringan, coba ambil data lagi
+                    : _fetchProfileData, 
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryColor,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -303,16 +298,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           SizedBox(
             width: 120,
             child: ElevatedButton(
+              // <-- UPDATE: Navigasi Awaited ke EditProfileScreen
               onPressed: () async {
-                // TODO: 1. Buat EditProfileScreen terlebih dahulu.
-                // TODO: 2. Arahkan pengguna ke sana dan passing _profileData agar form terisi nilai awal.
-                
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Halaman Edit Profil belum diimplementasikan. Silakan hubungkan dengan form.'),
-                    backgroundColor: AppTheme.primaryColor,
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => EditProfileScreen(currentProfile: _profileData),
                   ),
                 );
+                
+                // Jika dari halaman Edit Profile di-pop dengan result 'true', reload data.
+                if (result == true) {
+                  _fetchProfileData();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
@@ -418,4 +416,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
   }
-}
+} 

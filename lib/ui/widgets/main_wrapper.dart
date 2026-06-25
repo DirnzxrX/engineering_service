@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../screens/home_screen.dart';
 import '../screens/requests_screen.dart';
-import '../screens/schedule_screen.dart';
 import '../screens/hotline_screen.dart';
 import '../screens/profile_screen.dart';
 
@@ -20,9 +19,8 @@ class _MainWrapperState extends State<MainWrapper> {
   final List<Widget> _pages = [
     const HomeScreen(),       // Index 0: Home
     const RequestsScreen(),   // Index 1: Requests
-    const ScheduleScreen(),   // Index 2: Schedule
-    const HotlineScreen(),    // Index 3: Hotline
-    const ProfileScreen(),    // Index 4: Profile
+    const HotlineScreen(),    // Index 2: Hotline
+    const ProfileScreen(),    // Index 3: Profile
   ];
 
   @override
@@ -51,11 +49,6 @@ class _MainWrapperState extends State<MainWrapper> {
             icon: Icon(Icons.assignment_outlined),
             activeIcon: Icon(Icons.assignment),
             label: 'Task',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calendar_today_outlined),
-            activeIcon: Icon(Icons.calendar_today),
-            label: 'Schedule',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.headset_mic_outlined),

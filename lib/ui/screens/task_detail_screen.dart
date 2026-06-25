@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Sesuaikan kembali path import di bawah ini dengan struktur folder Anda
 import '../../core/theme.dart';
 import '../../../data/api_service.dart';
+import 'activity_detail_screen.dart';
 
 class TaskDetailScreen extends StatefulWidget {
   final int ticketId;
@@ -15,6 +16,7 @@ class TaskDetailScreen extends StatefulWidget {
 
 class _TaskDetailScreenState extends State<TaskDetailScreen> {
   bool _isLoading = true;
+  bool _isActionLoading = false;
   String? _errorMessage;
   ServiceRequest? _taskDetail;
 
@@ -65,6 +67,112 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     }
   }
 
+  Future<void> _openActivityDetail({required String initialStatus}) async {
+    final task = _taskDetail;
+    if (task == null) return;
+
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ActivityDetailScreen(
+          ticketId: widget.ticketId,
+          title: task.title?.toString() ?? 'No Title',
+          reqId: task.ticketNumber?.toString() ?? 'NO-ID',
+          location: task.resident?.unit?.toString() ?? 'General Area',
+          status: initialStatus,
+          statusColor: AppTheme.statusYellow,
+          priority: task.priority?.toString() ?? 'Medium',
+          priorityColor: _getPriorityColor(task.priority?.toString()),
+        ),
+      ),
+    );
+
+    // Refresh detail screen jika kembali dari activity screen membawa status true (update)
+    if (result == true && mounted) {
+      _fetchTaskDetail();
+    }
+  }
+
+  Future<void> _handleOnTheWay() async {
+    final task = _taskDetail;
+    if (task == null) return;
+
+    final String currentStatus = task.status?.toString().toLowerCase() ?? '';
+
+    // GUARD PERLINDUNGAN EKSTRA: Cegah eksekusi jika UI secara ajaib menembus pembatasan status
+    if (currentStatus == 'completed' || currentStatus == 'cancelled' || currentStatus == 'submitted') {
+       ScaffoldMessenger.of(context).showSnackBar(
+         const SnackBar(
+           content: Text('Tugas ini sudah selesai atau tidak bisa diproses lagi.'),
+           backgroundColor: AppTheme.statusRed,
+         ),
+       );
+       return;
+    }
+
+    if (currentStatus == 'on the way' || currentStatus == 'in progress') {
+      await _openActivityDetail(initialStatus: task.status?.toString() ?? 'On The Way');
+      return;
+    }
+
+    setState(() {
+      _isActionLoading = true;
+    });
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('auth_token');
+
+      if (token == null || token.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _isActionLoading = false;
+          _errorMessage = 'Sesi tidak valid. Silakan login kembali.';
+        });
+        return;
+      }
+
+      final apiService = ApiService();
+      final response = await apiService.markServiceRequestOnTheWay(
+        token: token,
+        ticketId: widget.ticketId,
+        estimatedArrivalMinutes: 15,
+      );
+
+      if (!mounted) return;
+
+      if (response.success) {
+        setState(() {
+          _isActionLoading = false;
+        });
+
+        await _fetchTaskDetail();
+        await _openActivityDetail(initialStatus: 'On The Way');
+      } else {
+        setState(() {
+          _isActionLoading = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response.message),
+            backgroundColor: AppTheme.statusRed,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isActionLoading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Terjadi kesalahan saat memulai tugas.'),
+          backgroundColor: AppTheme.statusRed,
+        ),
+      );
+    }
+  }
+
   // Helper Warna Prioritas
   Color _getPriorityColor(String? priority) {
     final p = priority?.toString().toLowerCase();
@@ -103,9 +211,15 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () {
+            // Berikan sinyal 'true' ke halaman sebelumnya (Home/Requests) agar mereka tahu data mungkin sudah update
+            Navigator.pop(context, true); 
+          },
         ),
       ),
+      bottomNavigationBar: _taskDetail == null
+          ? null
+          : _buildBottomAction(_taskDetail!.status?.toString() ?? 'Unknown'),
       body: _buildBody(),
     );
   }
@@ -143,7 +257,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final priorityColor = _getPriorityColor(taskPriority);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20.0),
+      padding: const EdgeInsets.fromLTRB(20.0, 20.0, 20.0, 120.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -279,6 +393,57 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           
           const SizedBox(height: 32.0), // Ruang ekstra di bawah scroll
         ],
+      ),
+    );
+  }
+
+  String _getActionLabel(String status) {
+    final s = status.toLowerCase();
+    if (s == 'on the way' || s == 'in progress') {
+      return 'Lanjutkan Aktivitas';
+    } else if (s == 'assigned' || s == 'new') {
+      return 'On The Way';
+    }
+    return 'Proses Tugas'; // Fallback yang lebih aman
+  }
+
+  // UPDATE LOGIKA: Pastikan 'submitted' masuk ke dalam daftar yang menyembunyikan Action Button
+  Widget _buildBottomAction(String taskStatus) {
+    final normalized = taskStatus.toLowerCase();
+    
+    if (normalized == 'completed' || normalized == 'cancelled' || normalized == 'submitted') {
+      return const SizedBox.shrink(); // Tombol akan hilang sepenuhnya dari layar
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: _isActionLoading ? null : _handleOnTheWay,
+            icon: _isActionLoading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.local_shipping_outlined),
+            label: Text(_isActionLoading ? 'Memproses...' : _getActionLabel(taskStatus)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.statusBlue,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

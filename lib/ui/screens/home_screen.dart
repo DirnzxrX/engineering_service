@@ -1,10 +1,11 @@
+import 'package:engineering_service/ui/screens/hotline_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-// Sesuaikan kembali path import di bawah ini dengan struktur folder Anda
+
 import '../../core/theme.dart';
-import '../../../data/api_service.dart';
-import 'requests_screen.dart'; // Tambahkan import halaman RequestsScreen
-import 'task_detail_screen.dart'; // Import halaman Detail Tugas
+import '../../data/api_service.dart'; 
+import 'requests_screen.dart';
+import 'task_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,6 +19,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoadingTasks = true;
   
   TechnicianMeResponse? _profileData;
+  List<ServiceRequest> _allTasks = []; // UPDATE: Simpan semua task untuk dihitung
   List<ServiceRequest> _myTasks = [];
 
   @override
@@ -26,51 +28,64 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadInitialData();
   }
 
+  // ====================================================================
+  // UPDATE ARSITEKTUR: State Management yang Tahan Banting (Bulletproof)
+  // ====================================================================
   Future<void> _loadInitialData() async {
+    setState(() {
+      _isLoadingProfile = true;
+      _isLoadingTasks = true;
+    });
+
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('auth_token');
 
-      if (token != null) {
-        final apiService = ApiService();
-        
-        // 1. Fetch Data Profile
-        final profileResponse = await apiService.getMe(token);
-        if (profileResponse.success && profileResponse.data != null && mounted) {
+      if (token == null) {
+        if (mounted) {
           setState(() {
-            _profileData = profileResponse.data;
             _isLoadingProfile = false;
-          });
-        }
-
-        // 2. Fetch Data Tasks/Service Requests
-        final tasksResponse = await apiService.getServiceRequests(token);
-        if (tasksResponse.success && tasksResponse.data != null && mounted) {
-          setState(() {
-            // Ambil maksimal 3 tugas terbaru untuk ditampilkan di Home
-            _myTasks = tasksResponse.data!.take(3).toList();
-            _isLoadingTasks = false;
-          });
-        } else if (mounted) {
-          setState(() {
             _isLoadingTasks = false;
           });
         }
         return;
       }
+
+      final apiService = ApiService();
+      
+      final responses = await Future.wait([
+        apiService.getMe(token),
+        apiService.getServiceRequests(token),
+      ]);
+
+      final profileResponse = responses[0] as ApiResponse<TechnicianMeResponse>;
+      final tasksResponse = responses[1] as ApiResponse<List<ServiceRequest>>;
+
+      if (mounted) {
+        setState(() {
+          if (profileResponse.success && profileResponse.data != null) {
+            _profileData = profileResponse.data;
+          }
+          if (tasksResponse.success && tasksResponse.data != null) {
+            _allTasks = tasksResponse.data!; // Simpan semua task buat dihitung
+            _myTasks = _allTasks.take(3).toList(); // Ambil 3 aja buat list di bawah
+          }
+          
+          _isLoadingProfile = false;
+          _isLoadingTasks = false;
+        });
+      }
     } catch (e) {
       debugPrint("Gagal memuat data di Home: $e");
-    }
-
-    if (mounted) {
-      setState(() {
-        _isLoadingProfile = false;
-        _isLoadingTasks = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoadingProfile = false;
+          _isLoadingTasks = false;
+        });
+      }
     }
   }
 
-  // Fungsi untuk mendapatkan sapaan berdasarkan waktu lokal HP
   String _getGreeting() {
     final hour = DateTime.now().hour;
     if (hour < 12) {
@@ -82,7 +97,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Fungsi Helper Menyesuaikan Warna Prioritas
+  // UPDATE: Fungsi untuk menghitung jumlah task berdasarkan status
+  String _getCountByStatus(List<String> statuses) {
+    if (_isLoadingTasks) return '-';
+    int count = _allTasks.where((task) {
+      final status = task.status?.toLowerCase() ?? '';
+      return statuses.contains(status);
+    }).length;
+    return count.toString();
+  }
+
   Color _getPriorityColor(String? priority) {
     switch (priority?.toLowerCase()) {
       case 'high':
@@ -97,7 +121,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // Fungsi Helper Menyesuaikan Warna Status
   Color _getStatusColor(String? status) {
     switch (status?.toLowerCase()) {
       case 'new':
@@ -121,20 +144,25 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackgroundColor,
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(),
-            _buildOverview(),
-            const SizedBox(height: 24),
-            _buildQuickAccess(),
-            const SizedBox(height: 24),
-            _buildAdminContact(),
-            const SizedBox(height: 24),
-            _buildMyTasks(),
-            const SizedBox(height: 24),
-          ],
+      body: RefreshIndicator(
+        onRefresh: _loadInitialData,
+        color: AppTheme.primaryColor,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildHeader(),
+              _buildOverview(),
+              const SizedBox(height: 24),
+              _buildQuickAccess(),
+              const SizedBox(height: 24),
+              _buildAdminContact(),
+              const SizedBox(height: 24),
+              _buildMyTasks(),
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
     );
@@ -223,7 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
               borderRadius: BorderRadius.circular(4),
             ),
             child: const Text(
-              'Unit A-1808 • Tower A', // Statis sementara
+              'Unit A-1808 • Tower A', // Idealnya diambil dari data dinamis
               style: TextStyle(color: Colors.white, fontSize: 12),
             ),
           ),
@@ -232,6 +260,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // UPDATE: Overview sekarang pakai data Asli
   Widget _buildOverview() {
     return Transform.translate(
       offset: const Offset(0, -20),
@@ -260,13 +289,13 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                _overviewItem('12', 'New Assigned'),
+                _overviewItem(_getCountByStatus(['new', 'submitted', 'assigned']), 'New Assigned'),
                 _buildDivider(),
-                _overviewItem('8', 'In Progress'),
+                _overviewItem(_getCountByStatus(['on the way', 'in progress']), 'In Progress'),
                 _buildDivider(),
-                _overviewItem('3', 'Pending Approval'),
+                _overviewItem(_getCountByStatus(['cancelled']), 'Cancelled'),
                 _buildDivider(),
-                _overviewItem('45', 'Completed'),
+                _overviewItem(_getCountByStatus(['completed']), 'Completed'),
               ],
             ),
           ],
@@ -330,15 +359,37 @@ class _HomeScreenState extends State<HomeScreen> {
               _quickAccessIcon(
                 Icons.assignment_ind_outlined, 
                 'My Tasks',
-                onTap: () {
-                  Navigator.push(
+                onTap: () async {
+                  final result = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (context) => const RequestsScreen()),
                   );
+                  if (result == true) {
+                    _loadInitialData();
+                  }
                 },
               ),
-              _quickAccessIcon(Icons.calendar_month_outlined, 'Schedule'),
-              _quickAccessIcon(Icons.build_circle_outlined, 'Work Order'),
+              _quickAccessIcon(
+                Icons.headset_mic_outlined, 
+                'Hotline',
+                onTap: () {
+                  // UPDATE: Navigasi ke halaman Hotline
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const HotlineScreen()),
+                  );
+                },
+              ),
+              _quickAccessIcon(
+                Icons.build_circle_outlined, 
+                'Work Order',
+                onTap: () {
+                  // TODO: Nanti disambungin kalau screen Work Order udah ada
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Fitur Work Order segera hadir!')),
+                  );
+                }
+              ),
             ],
           ),
         ],
@@ -441,11 +492,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               GestureDetector(
-                onTap: () {
-                  Navigator.push(
+                onTap: () async {
+                  final result = await Navigator.push(
                     context,
                     MaterialPageRoute(builder: (context) => const RequestsScreen()),
                   );
+                  if (result == true) {
+                    _loadInitialData();
+                  }
                 },
                 child: const Text(
                   'View All',
@@ -478,7 +532,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             )
           else
-            // Mapping List API ke bentuk widget Card dengan interaksi onTap
             ..._myTasks.map((task) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12.0),
@@ -492,15 +545,19 @@ class _HomeScreenState extends State<HomeScreen> {
                   priorityColor: _getPriorityColor(task.priority),
                   time: task.scheduledAt != null ? 'Sched: ${task.scheduledAt}' : 'ASAP',
                   progress: (task.status?.toLowerCase() == 'in progress') ? 0.5 : 0.0,
-                  // UPDATE: Tambahkan navigasi memuat ID tugas
-                  onTap: () {
+                  onTap: () async {
                     if (task.id != null) {
-                      Navigator.push(
+                      final result = await Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (context) => TaskDetailScreen(ticketId: task.id!),
                         ),
                       );
+                      
+                      // Jika TaskDetail/ActivityDetail memanggil Navigator.pop(context, true)
+                      if (result == true) {
+                        _loadInitialData(); // Panggil ulang API dan refresh layar
+                      }
                     }
                   },
                 ),
@@ -521,9 +578,8 @@ class _HomeScreenState extends State<HomeScreen> {
     required Color priorityColor,
     required String time,
     required double progress,
-    VoidCallback? onTap, // Parameter baru agar kartu bisa disentuh
+    VoidCallback? onTap, 
   }) {
-    // UPDATE: Bungkus kartu dengan GestureDetector
     return GestureDetector(
       onTap: onTap,
       child: Container(

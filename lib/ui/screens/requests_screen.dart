@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Sesuaikan kembali path import di bawah ini dengan struktur folder Anda
 import '../../core/theme.dart';
 import '../../../data/api_service.dart';
+import 'task_detail_screen.dart';
 
 class RequestsScreen extends StatefulWidget {
   const RequestsScreen({super.key});
@@ -249,17 +250,34 @@ class _RequestsScreenState extends State<RequestsScreen> {
           final request = _filteredRequests[index];
           return Padding(
             padding: const EdgeInsets.only(bottom: 16.0),
-            child: _buildRequestItem(
-              status: request.status ?? 'New',
-              statusColor: _getStatusColor(request.status),
-              title: request.title ?? 'No Title',
-              reqId: request.ticketNumber ?? '-',
-              location: request.resident?.unit ?? 'General Area',
-              assignedBy: 'System / Admin', // API tidak menyediakan "assigned_by" name di docs, kita dummy sbg Admin
-              priority: request.priority ?? 'Low',
-              priorityColor: _getPriorityColor(request.priority),
-              time: request.scheduledAt != null ? 'Sched: ${request.scheduledAt}' : 'ASAP',
-              progress: (request.status?.toLowerCase() == 'in progress') ? 0.5 : null,
+            child: GestureDetector(
+              onTap: request.id == null
+                  ? null
+                  : () async {
+                      // Tunggu sampai halaman TaskDetailScreen ditutup (di-pop)
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => TaskDetailScreen(ticketId: request.id!),
+                        ),
+                      );
+                      // Setelah kembali ke halaman ini, otomatis ambil data terbaru dari server
+                      if (mounted) {
+                        _fetchRequests();
+                      }
+                    },
+              child: _buildRequestItem(
+                status: request.status ?? 'New',
+                statusColor: _getStatusColor(request.status),
+                title: request.title ?? 'No Title',
+                reqId: request.ticketNumber ?? '-',
+                location: request.resident?.unit ?? 'General Area',
+                assignedBy: 'System / Admin', 
+                priority: request.priority ?? 'Low',
+                priorityColor: _getPriorityColor(request.priority),
+                time: request.scheduledAt != null ? 'Sched: ${request.scheduledAt}' : 'ASAP',
+                progress: (request.status?.toLowerCase() == 'in progress') ? 0.5 : null,
+              ),
             ),
           );
         },
@@ -306,7 +324,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             onTap: () {
               setState(() {
                 _selectedFilterIndex = index;
-                _applyFilters(); // Filter ulang saat tab diklik
+                _applyFilters(); 
               });
             },
             child: Container(
@@ -322,7 +340,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                 ),
               ),
               child: Text(
-                _getFilterLabelWithCount(index), // Memanggil fungsi hitung dinamis
+                _getFilterLabelWithCount(index), 
                 style: TextStyle(
                   color: isSelected ? AppTheme.accentColor : AppTheme.textSecondary,
                   fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
@@ -358,7 +376,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Row Status Tag & Priority
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -384,7 +401,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          // Row Title & Time
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -401,7 +417,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
           const SizedBox(height: 4),
           Text(reqId, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
           const SizedBox(height: 8),
-          // Row Location
           Row(
             children: [
               const Icon(Icons.location_on_outlined, size: 14, color: AppTheme.textSecondary),
@@ -410,12 +425,10 @@ class _RequestsScreenState extends State<RequestsScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          // Assigned by
           Text(
             'Assigned by $assignedBy',
             style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
           ),
-          // Progress Bar (Jika ada progress)
           if (progress != null && progress > 0) ...[
             const SizedBox(height: 12),
             Row(
